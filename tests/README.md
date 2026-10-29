@@ -35,7 +35,7 @@ Configuration through environment variables:
 | `REFERENCE_IMAGE` | `harbor.flownative.io/docker/nginx:5.1.0` | The baseline it is compared against (`1-render.sh` only) |
 | `PHP_IMAGE` | `flownative/beach-php:8.4` | PHP-FPM for the end-to-end test (`4-php-fpm.sh` only) |
 | `ACCEPTED_DIFF` | see below | Differences `1-render.sh` tolerates; set it empty to tolerate none |
-| `NEW_CASES` | `^entrypoints` | Matrix entries for variables the reference does not know yet; `1-render.sh` only checks that they render. Set it empty once the reference knows them |
+| `NEW_CASES` | `^entrypoints\|^basicauth-static$` | Matrix entries for variables the reference does not know yet; `1-render.sh` only checks that they render. Set it empty once the reference knows them |
 
 Every script exits with the number of failures as its exit code, `run-all.sh`
 with 0 or 1.

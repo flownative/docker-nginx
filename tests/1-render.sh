@@ -31,8 +31,9 @@ ACCEPTED_DIFF="${ACCEPTED_DIFF-${DEFAULT_ACCEPTED_DIFF}}"
 # extended regular expression matched against their names. Comparing them would
 # only show the new feature; they are checked for rendering here, for syntax by
 # 2-nginx-t.sh and for their effect by 7-php-resources.sh.
-#   entrypoints -> NGINX_PHP_ENTRY_POINTS, added in 5.2.0
-DEFAULT_NEW_CASES='^entrypoints'
+#   entrypoints      -> NGINX_PHP_ENTRY_POINTS, added in 5.2.0
+#   basicauth-static -> HTTP Basic Auth in static mode, added in 5.2.0
+DEFAULT_NEW_CASES='^entrypoints|^basicauth-static$'
 NEW_CASES="${NEW_CASES-${DEFAULT_NEW_CASES}}"
 
 # ---------------------------------------------------------------------------
