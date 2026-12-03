@@ -101,6 +101,7 @@ errors might keep Nginx from starting.
 | NGINX_CUSTOM_ERROR_PAGE_TARGET              | string  |                                       | Upstream URL to use for custom FastCGI error pages, for example https://example.com/maintenance.html                                                                                                              |
 | NGINX_CUSTOM_LOCATION_BLOCK_BASE64          | string  |                                       | Base64-encoded Nginx location block to include in the server configuration. The block will be included in the server configuration before the default location block. Be careful!                                 |
 | NGINX_WELL_KNOWN_PHP_PATHS                  | string  |                                       | Space-separated path prefixes below /.well-known/ which are passed to PHP if no matching file exists, for example "oauth-protected-resource oauth-authorization-server"; see section about .well-known |
+| NGINX_PHP_ENTRY_POINTS                      | string  |                                       | Space-separated PHP scripts which are passed to PHP-FPM, for example "/index.php /backend/api.php"; every other PHP file is answered with a 404. Empty: every existing PHP file outside /_Resources/ is run. Once set, list every script which must be reachable, including /index.php; see section about PHP entry points |
 | NGINX_STATIC_ROOT                           | string  | /var/www/html                         | Document root path for when BEACH_NGINX_MODE is "Static"                                                                                                                                                          |
 | NGINX_STATIC_FILES_LIFETIME                 | string  | 6M                                    | Expiration time for static files and persistent resources; examples: "3600s" or "7d" or "max"                                                                                                                     |
 | NGINX_STRICT_TRANSPORT_SECURITY_ENABLE      | boolean | no                                    | If Strict-Transport-Security headers should be sent (HSTS)                                                                                                                                                        |
@@ -141,6 +142,43 @@ A matching static file still takes precedence. Each entry is a prefix:
 `oauth-protected-resource` also covers `/.well-known/oauth-protected-resource/mcp`.
 Entries may only contain letters, digits, ".", "_", "-" and "/". Invalid entries are
 skipped with a warning.
+
+## PHP entry points
+
+By default, Nginx passes every request for an existing `*.php` file to PHP-FPM,
+except below `/_Resources/`. A Flow application only needs its front controller
+`index.php`, though. Any other PHP file in the document root, be it a leftover, a
+sample script of a package or a file which got there by mistake, can be run by
+anyone who knows its URL.
+
+List the scripts which may be run in `NGINX_PHP_ENTRY_POINTS` to close that:
+
+```
+NGINX_PHP_ENTRY_POINTS="/index.php"
+```
+
+Only the listed scripts are passed to PHP, every other request for a `*.php` file
+is answered with a 404. Nothing is added implicitly: the routes of a Flow
+application are passed to `/index.php`, so it has to be in the list, otherwise
+they are answered with a 404 as well. An application which has more entry points
+lists them all:
+
+```
+NGINX_PHP_ENTRY_POINTS="/index.php /backend/api.php /backend/webhook.php"
+```
+
+Entries are absolute paths below the document root, ending in `.php`. They may only
+contain letters, digits, ".", "_", "-" and "/", and they must not point below
+`/_Resources/`. Invalid entries are skipped with a warning. If the variable is set
+but contains no valid entry, no PHP file is run at all.
+
+The list only applies to the site on port 8080. The custom metrics server
+(`BEACH_NGINX_CUSTOM_METRICS_ENABLE`) is meant for scraping from within the cluster
+and is not restricted; keeping its port unreachable from outside is up to the
+infrastructure.
+
+A `.php` location in `NGINX_CUSTOM_LOCATION_BLOCK_BASE64` comes first and is not
+restricted by this list.
 
 ## FastCGI Cache
 

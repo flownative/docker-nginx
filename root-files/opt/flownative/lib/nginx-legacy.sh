@@ -61,6 +61,7 @@ export BEACH_NGINX_CUSTOM_METRICS_TARGET_PORT=${BEACH_NGINX_CUSTOM_METRICS_TARGE
 
 export NGINX_CUSTOM_LOCATION_BLOCK_BASE64="${NGINX_CUSTOM_LOCATION_BLOCK_BASE64:-}"
 export NGINX_WELL_KNOWN_PHP_PATHS="${NGINX_WELL_KNOWN_PHP_PATHS:-}"
+export NGINX_PHP_ENTRY_POINTS="${NGINX_PHP_ENTRY_POINTS:-}"
 
 export BEACH_NGINX_CUSTOM_ERROR_PAGE_TARGET="${BEACH_NGINX_CUSTOM_ERROR_PAGE_TARGET:-}"
 export NGINX_CUSTOM_ERROR_PAGE_TARGET=${NGINX_CUSTOM_ERROR_PAGE_TARGET:-${BEACH_NGINX_CUSTOM_ERROR_PAGE_TARGET:-}}
@@ -77,6 +78,113 @@ export NGINX_ENABLE_UNDERSCORES_IN_HEADERS=${NGINX_ENABLE_UNDERSCORES_IN_HEADERS
 
 export NGINX_STATIC_ROOT=${NGINX_STATIC_ROOT:-/var/www/html}
 EOF
+}
+
+# ---------------------------------------------------------------------------------------
+# nginx_legacy_php_location() - Render a location block which passes requests to PHP-FPM
+#
+# @global addHeaderStrictTransportSecurity, dynamicAccessLogDirective Set by nginx_legacy_initialize_flow()
+# @arg $1 The location match, for example "~ \.php$" or "= /index.php"
+# @return The location block
+#
+nginx_legacy_php_location() {
+    cat <<-EOM
+    location ${1} {
+           # Only pass requests to PHP which point to an existing script, so that
+           # PHP-FPM never has to guess the script from a longer path.
+           try_files \$uri =404;
+
+           include fastcgi_params;
+
+           client_max_body_size 500M;
+
+           add_header Via '\$hostname' always;
+           ${addHeaderStrictTransportSecurity}
+
+           fastcgi_pass ${BEACH_PHP_FPM_HOST}:${BEACH_PHP_FPM_PORT};
+           fastcgi_index index.php;
+
+           $dynamicAccessLogDirective
+EOM
+
+    if [ -n "${NGINX_CUSTOM_ERROR_PAGE_TARGET}" ]; then
+        nginx_config_fastcgi_custom_error_page
+    fi
+    cat <<-EOM
+           fastcgi_param FLOW_CONTEXT ${FLOW_CONTEXT};
+           fastcgi_param FLOW_REWRITEURLS 1;
+           fastcgi_param FLOW_ROOTPATH ${BEACH_APPLICATION_PATH};
+           fastcgi_param FLOW_HTTP_TRUSTED_PROXIES ${FLOW_HTTP_TRUSTED_PROXIES};
+
+           fastcgi_split_path_info ^(.+\\.php)(.*)\$;
+           fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
+           fastcgi_param PATH_INFO \$fastcgi_path_info;
+
+EOM
+    if is_boolean_yes "${NGINX_CACHE_ENABLE}"; then
+        nginx_config_fastcgi_cache
+    fi
+
+    cat <<-EOM
+    }
+EOM
+}
+
+# ---------------------------------------------------------------------------------------
+# nginx_legacy_php_deny_location() - Render the location block which answers every PHP
+# file that is not an entry point with 404
+#
+# @return The location block
+#
+nginx_legacy_php_deny_location() {
+    cat <<-EOM
+
+    # Only the entry points in NGINX_PHP_ENTRY_POINTS are passed to PHP, their exact
+    # locations take precedence over this one. Every other PHP file is neither run
+    # nor delivered as source.
+    location ~ \\.php\$ {
+        return 404;
+    }
+EOM
+}
+
+# ---------------------------------------------------------------------------------------
+# nginx_legacy_php_entry_points() - Parse NGINX_PHP_ENTRY_POINTS into phpEntryPoints
+#
+# @global NGINX_PHP_ENTRY_POINTS
+# @global phpEntryPointsRestricted "true" if only the entry points may be run, "false" for every PHP file
+# @global phpEntryPoints The validated entry points
+# @return void
+#
+nginx_legacy_php_entry_points() {
+    phpEntryPoints=()
+    phpEntryPointsRestricted=false
+    [ -z "${NGINX_PHP_ENTRY_POINTS}" ] && return
+    # Once the list is set, nothing else is run, even if no entry is valid: failing closed
+    # is safer than falling back to running every PHP file.
+    phpEntryPointsRestricted=true
+
+    local entryPoint knownEntryPoint
+    local -a configuredEntryPoints
+    read -r -a configuredEntryPoints <<<"${NGINX_PHP_ENTRY_POINTS}"
+    for entryPoint in "${configuredEntryPoints[@]}"; do
+        # The path is rendered verbatim into the configuration, so only plain path characters
+        # are accepted. Entry points below /_Resources/ would take precedence over the rule
+        # which keeps uploaded files from being run, so they are refused as well.
+        if [[ ! "${entryPoint}" =~ ^/[A-Za-z0-9_][A-Za-z0-9._/-]*\.php$ || "${entryPoint}" == *..* || "${entryPoint}" == *//* || "${entryPoint}" == /_Resources/* ]]; then
+            warn "Nginx: Ignoring invalid PHP entry point '${entryPoint}'"
+            continue
+        fi
+        for knownEntryPoint in "${phpEntryPoints[@]}"; do
+            [ "${knownEntryPoint}" == "${entryPoint}" ] && continue 2
+        done
+        phpEntryPoints+=("${entryPoint}")
+    done
+    if [ ${#phpEntryPoints[@]} -eq 0 ]; then
+        warn "Nginx: NGINX_PHP_ENTRY_POINTS contains no valid entry point, no PHP file is passed to PHP"
+    else
+        info "Nginx: Passing only these PHP entry points to PHP: ${phpEntryPoints[*]}"
+    fi
 }
 
 # ---------------------------------------------------------------------------------------
@@ -212,47 +320,23 @@ EOM
 
     $staticAccessLogDirective
 
-    location ~ \\.php\$ {
-           # Only pass requests to PHP which point to an existing script, so that
-           # PHP-FPM never has to guess the script from a longer path.
-           try_files \$uri =404;
-
-           include fastcgi_params;
-
-           client_max_body_size 500M;
-
-           add_header Via '\$hostname' always;
-           ${addHeaderStrictTransportSecurity}
-
-           fastcgi_pass ${BEACH_PHP_FPM_HOST}:${BEACH_PHP_FPM_PORT};
-           fastcgi_index index.php;
-
-           $dynamicAccessLogDirective
 EOM
 
     if [ -n "${NGINX_CUSTOM_ERROR_PAGE_TARGET}" ]; then
         info "Nginx: Enabling custom error page pointing to ${BEACH_NGINX_CUSTOM_ERROR_PAGE_TARGET} ..."
-        nginx_config_fastcgi_custom_error_page >>"${NGINX_CONF_PATH}/sites-enabled/site.conf"
     fi
-    cat >>"${NGINX_CONF_PATH}/sites-enabled/site.conf" <<-EOM
-           fastcgi_param FLOW_CONTEXT ${FLOW_CONTEXT};
-           fastcgi_param FLOW_REWRITEURLS 1;
-           fastcgi_param FLOW_ROOTPATH ${BEACH_APPLICATION_PATH};
-           fastcgi_param FLOW_HTTP_TRUSTED_PROXIES ${FLOW_HTTP_TRUSTED_PROXIES};
-
-           fastcgi_split_path_info ^(.+\\.php)(.*)\$;
-           fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
-           fastcgi_param PATH_INFO \$fastcgi_path_info;
-
-EOM
     if is_boolean_yes "${NGINX_CACHE_ENABLE}"; then
         info "Nginx: Enabling FastCGI cache ..."
-        nginx_config_fastcgi_cache >>"${NGINX_CONF_PATH}/sites-enabled/site.conf"
     fi
 
-    cat >>"${NGINX_CONF_PATH}/sites-enabled/site.conf" <<-EOM
-    }
-EOM
+    if [ "${phpEntryPointsRestricted}" != "true" ]; then
+        nginx_legacy_php_location "~ \\.php\$" >>"${NGINX_CONF_PATH}/sites-enabled/site.conf"
+    else
+        for phpEntryPoint in "${phpEntryPoints[@]}"; do
+            nginx_legacy_php_location "= ${phpEntryPoint}" >>"${NGINX_CONF_PATH}/sites-enabled/site.conf"
+        done
+        nginx_legacy_php_deny_location >>"${NGINX_CONF_PATH}/sites-enabled/site.conf"
+    fi
 
     persistentResourcesCacheValidDirectives=""
     if [ -n "${NGINX_CACHE_RESOURCES_VALID}" ]; then
@@ -413,6 +497,7 @@ EOM
 
         if [ "${BEACH_NGINX_CUSTOM_METRICS_ENABLE}" == "true" ]; then
             info "Nginx: Enabling custom metrics endpoint on port ${BEACH_NGINX_CUSTOM_METRICS_TARGET_PORT} ..."
+
             cat >"${NGINX_CONF_PATH}/sites-enabled/custom_metrics.conf" <<-EOM
 server {
     listen *:${BEACH_NGINX_CUSTOM_METRICS_TARGET_PORT};
@@ -478,6 +563,9 @@ nginx_legacy_initialize() {
     else
         underScoresInHeadersDirective="underscores_in_headers off;"
     fi
+
+    # Consumed by the Flow site; the custom metrics server is not exposed and stays unrestricted
+    nginx_legacy_php_entry_points
 
     if [ "$BEACH_NGINX_MODE" == "Flow" ]; then
         nginx_legacy_initialize_flow
