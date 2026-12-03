@@ -36,8 +36,15 @@ check_equals "status endpoint on 8081" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${SPORT}/status")" "200"
 check_equals "status endpoint: everything else denied" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${SPORT}/foo")" "403"
-check_equals "dotfiles cannot be found" \
-    "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.env")" "404"
+check_equals "missing dot file is denied" \
+    "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.env")" "403"
+# Up to 5.1.x, the dot file location in static mode had no "deny all", so
+# existing files like .env or .git/config were served
+docker exec -u 0 "${C}" sh -c 'echo SECRET=1 > /usr/share/nginx/html/.env && mkdir -p /usr/share/nginx/html/.git && echo "[core]" > /usr/share/nginx/html/.git/config'
+check_equals "existing dot file is denied" \
+    "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.env")" "403"
+check_equals "file below a dot directory is denied" \
+    "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.git/config")" "403"
 
 # ------------------------------------------------------------- headers_more
 # None of the shipped configurations uses the module, but customers inject it

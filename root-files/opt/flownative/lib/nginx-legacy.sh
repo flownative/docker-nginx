@@ -453,6 +453,7 @@ server {
 
     # deny files starting with a dot (having "/." in the path)
     location ~ /\\. {
+        deny all;
         access_log off;
         log_not_found off;
     }
