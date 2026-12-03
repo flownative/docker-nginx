@@ -41,6 +41,14 @@ errorpage-codes|NGINX_CUSTOM_ERROR_PAGE_TARGET=https://example.com/x.html;NGINX_
 customblock|NGINX_CUSTOM_LOCATION_BLOCK_BASE64=bG9jYXRpb24gL2htIHsgcmV0dXJuIDIwNDsgfQo=
 wellknown|NGINX_WELL_KNOWN_PHP_PATHS=oauth-protected-resource oauth-authorization-server
 wellknown-invalid|NGINX_WELL_KNOWN_PHP_PATHS=../secret valid/path.json bad{path}
+entrypoints|NGINX_PHP_ENTRY_POINTS=/index.php
+entrypoints-extra|NGINX_PHP_ENTRY_POINTS=/backend/api.php  /mail.php /index.php /mail.php
+entrypoints-invalid|NGINX_PHP_ENTRY_POINTS=/index.php ../x.php /a/../x.php /foo.txt /bad{x}.php relative.php /_Resources/Static/x.php //x.php
+entrypoints-none|NGINX_PHP_ENTRY_POINTS=../x.php /foo.txt
+entrypoints-without-index|NGINX_PHP_ENTRY_POINTS=/backend/api.php
+entrypoints-metrics|NGINX_PHP_ENTRY_POINTS=/backend/api.php;BEACH_NGINX_CUSTOM_METRICS_ENABLE=true
+entrypoints-cache|NGINX_PHP_ENTRY_POINTS=/index.php /mail.php;NGINX_CACHE_ENABLE=true;NGINX_CUSTOM_ERROR_PAGE_TARGET=https://example.com/x.html;NGINX_STRICT_TRANSPORT_SECURITY_ENABLE=true;NGINX_ACCESS_LOG_ENABLE=true
+entrypoints-static|BEACH_NGINX_MODE=Static;NGINX_PHP_ENTRY_POINTS=/index.php
 metrics|BEACH_NGINX_CUSTOM_METRICS_ENABLE=true
 metrics-tuned|BEACH_NGINX_CUSTOM_METRICS_ENABLE=true;BEACH_NGINX_CUSTOM_METRICS_SOURCE_PATH=/prom;BEACH_NGINX_CUSTOM_METRICS_TARGET_PORT=9090
 status-off|BEACH_NGINX_STATUS_ENABLE=false

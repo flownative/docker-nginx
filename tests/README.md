@@ -35,6 +35,7 @@ Configuration through environment variables:
 | `REFERENCE_IMAGE` | `harbor.flownative.io/docker/nginx:5.1.0` | The baseline it is compared against (`1-render.sh` only) |
 | `PHP_IMAGE` | `flownative/beach-php:8.4` | PHP-FPM for the end-to-end test (`4-php-fpm.sh` only) |
 | `ACCEPTED_DIFF` | see below | Differences `1-render.sh` tolerates; set it empty to tolerate none |
+| `NEW_CASES` | `^entrypoints` | Matrix entries for variables the reference does not know yet; `1-render.sh` only checks that they render. Set it empty once the reference knows them |
 
 Every script exits with the number of failures as its exit code, `run-all.sh`
 with 0 or 1.
@@ -84,7 +85,7 @@ git worktree remove /tmp/nginx-baseline
 | `4-php-fpm.sh` | End-to-end against the real `beach-php` image, including the startup race. |
 | `5-logrotate.sh` | That the logrotate configuration rotates the log files and Nginx writes to the new file afterwards. |
 | `6-shutdown.sh` | That `docker stop` arrives and Nginx serves a running download to the end. |
-| `7-php-resources.sh` | That uploaded files below `/_Resources/` are never run by PHP, also not through path info (`upload.phar/x.php`), against the real `beach-php` image. |
+| `7-php-resources.sh` | That uploaded files below `/_Resources/` are never run by PHP, also not through path info (`upload.phar/x.php`), against the real `beach-php` image. With `NGINX_PHP_ENTRY_POINTS`, that only the listed entry points are run. |
 
 `lib.sh` holds the variable matrix and the shared helpers. Anyone introducing a
 new environment variable adds it there — `1-render.sh` and `2-nginx-t.sh` then

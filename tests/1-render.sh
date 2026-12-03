@@ -27,6 +27,14 @@ DEFAULT_ACCEPTED_DIFF='^< +try_files \$uri -404;$|^> +try_files \$uri =404;$'
 DEFAULT_ACCEPTED_DIFF+='|^> +location ~ \^/_Resources/\.\*\\\.php\$ \{$|^> +return 404;$|^> +\}$'
 ACCEPTED_DIFF="${ACCEPTED_DIFF-${DEFAULT_ACCEPTED_DIFF}}"
 
+# Matrix entries for variables the reference image does not know yet, as an
+# extended regular expression matched against their names. Comparing them would
+# only show the new feature; they are checked for rendering here, for syntax by
+# 2-nginx-t.sh and for their effect by 7-php-resources.sh.
+#   entrypoints -> NGINX_PHP_ENTRY_POINTS, added in 5.2.0
+DEFAULT_NEW_CASES='^entrypoints'
+NEW_CASES="${NEW_CASES-${DEFAULT_NEW_CASES}}"
+
 # ---------------------------------------------------------------------------
 # render() - Renders all configurations of an image into a directory
 #
@@ -86,6 +94,10 @@ while IFS='|' read -r name _; do
     # but no configuration.
     if [ ! -s "${cand}" ] || [ -z "$(clean "${cand}")" ]; then
         fail "${name}" "candidate does not render: $(tail -1 "${OUTDIR}/candidate/${name}.stderr")"
+        continue
+    fi
+    if [ -n "${NEW_CASES}" ] && [[ "${name}" =~ ${NEW_CASES} ]]; then
+        pass "${name}" "renders (not known to the reference)"
         continue
     fi
     if [ ! -s "${ref}" ] || [ -z "$(clean "${ref}")" ]; then
