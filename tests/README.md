@@ -99,6 +99,7 @@ in the script as `ACCEPTED_DIFF`, as an extended regular expression):
 - `try_files $uri -404;` → `try_files $uri =404;` — typo in the location for local persistent resources
 - `location ~ ^/_Resources/.*\.php$ { return 404; }` — added, nothing below `/_Resources/` is passed to PHP
 - `try_files $uri =404;` — added to the PHP locations, only existing scripts are passed to PHP
+- `deny all;` — added to the dot file location in static mode, dot files are denied there as well
 
 **This list is written against 5.1.0.** A change which deliberately alters the
 rendered configuration enters exactly those lines there and lists them here.
