@@ -24,9 +24,11 @@ OUTDIR="${OUTDIR:-./out}"
 #   _Resources    -> added: nothing below /_Resources/ is passed to PHP
 #   try_files     -> added: only existing scripts are passed to PHP
 #   deny all      -> added: dot files are denied in static mode as well
+#   .well-known   -> added: exempt from the dot file rule in static mode
 DEFAULT_ACCEPTED_DIFF='^< +try_files \$uri -404;$|^> +try_files \$uri =404;$'
 DEFAULT_ACCEPTED_DIFF+='|^> +location ~ \^/_Resources/\.\*\\\.php\$ \{$|^> +return 404;$|^> +\}$'
 DEFAULT_ACCEPTED_DIFF+='|^> +deny all;$'
+DEFAULT_ACCEPTED_DIFF+='|^> +location ~ \^/\\\.well-known/\.\+ \{$|^> +allow all;$'
 ACCEPTED_DIFF="${ACCEPTED_DIFF-${DEFAULT_ACCEPTED_DIFF}}"
 
 # Matrix entries for variables the reference image does not know yet, as an
