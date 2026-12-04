@@ -40,12 +40,13 @@ check_equals "missing dot file is denied" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.env")" "403"
 # Up to 5.1.x, the dot file location in static mode had no "deny all", so
 # existing files like .env or .git/config were served
-docker exec -u 0 "${C}" sh -c 'echo SECRET=1 > /usr/share/nginx/html/.env && mkdir -p /usr/share/nginx/html/.git && echo "[core]" > /usr/share/nginx/html/.git/config'
+put_file "${C}" /usr/share/nginx/html .env "SECRET=1"
+put_file "${C}" /usr/share/nginx/html .git/config "[core]"
 check_equals "existing dot file is denied" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.env")" "403"
 check_equals "file below a dot directory is denied" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.git/config")" "403"
-docker exec -u 0 "${C}" sh -c 'mkdir -p /usr/share/nginx/html/.well-known && echo "Contact: mailto:security@example.com" > /usr/share/nginx/html/.well-known/security.txt'
+put_file "${C}" /usr/share/nginx/html .well-known/security.txt "Contact: mailto:security@example.com"
 check_equals "file below .well-known is served" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.well-known/security.txt")" "200"
 check_equals "missing file below .well-known is not found" \
@@ -74,7 +75,7 @@ heading "Local persistent resources"
 cleanup
 docker run -d --name "${C}" -p "${PORT}:8080" "${CANDIDATE_IMAGE}" >/dev/null
 resource=/_Resources/Persistent/0123456789abcdef0123456789abcdef01234567
-docker exec -u root "${C}" sh -c "mkdir -p /application/Web${resource} && echo image > /application/Web${resource}/existing.jpg"
+put_file "${C}" /application/Web "${resource#/}/existing.jpg" image
 wait_for_port "http://localhost:${PORT}/" || fail "port did not come up"
 
 check_equals "existing resource is served" \
@@ -83,7 +84,7 @@ check_equals "missing resource returns 404" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}${resource}/missing.jpg")" "404"
 sleep 1
 check_equals "missing resource is not logged as error" \
-    "$(docker exec "${C}" sh -c "grep -c 'missing.jpg' /opt/flownative/log/nginx-error.log" || true)" "0"
+    "$(docker logs "${C}" 2>&1 | grep -c 'missing.jpg')" "0"
 
 # ------------------------------------------------------------------ Logging
 # The access_log directive is only rendered in Flow mode (in static mode,
@@ -91,46 +92,51 @@ check_equals "missing resource is not logged as error" \
 # location block. Without PHP-FPM behind it, the request ends in a 502 -- which
 # is enough for logging, because the default filter only hides 1xx and 3xx.
 #
-# Nginx writes to the files only. syslog-ng tails them and mirrors them to
-# stdout, prefixed with "HH:MM:SS TZ HOST [LEVEL]". The JSON log only reaches
-# the stream with SYSLOG_JSON=true, the text log only without it.
-heading "Logging: file AND stream"
-for fmt in default json; do
-    cleanup
-    syslog_json=false
-    [ "${fmt}" = "json" ] && syslog_json=true
-    docker run -d --name "${C}" -p "${PORT}:8080" \
-        -e NGINX_ACCESS_LOG_ENABLE=true \
-        -e NGINX_ACCESS_LOG_FORMAT="${fmt}" \
-        -e SYSLOG_JSON="${syslog_json}" \
-        "${CANDIDATE_IMAGE}" >/dev/null
-    # Nginx only passes existing scripts on, so that the request reaches the
-    # missing PHP-FPM. Before the first request, because Nginx caches a
-    # missing file (open_file_cache_errors).
-    docker exec -u root "${C}" touch /application/Web/index.php
-    wait_for_port "http://localhost:${PORT}/" || fail "port did not come up"
-    curl -s -o /dev/null "http://localhost:${PORT}/index.php"
-    sleep 7  # wait for flush=5s plus syslog-ng's follow_freq(1)
+# Nginx writes the access log to stdout and the error log to stderr, without
+# any prefix, so that every JSON line is valid JSON on its own. With
+# NGINX_LOG_FILES_ENABLE, it writes the same lines to files as well.
+for files in false true; do
+    heading "Logging: stream, files ${files}"
+    for fmt in default json; do
+        cleanup
+        docker run -d --name "${C}" -p "${PORT}:8080" \
+            -e NGINX_ACCESS_LOG_ENABLE=true \
+            -e NGINX_ACCESS_LOG_FORMAT="${fmt}" \
+            -e NGINX_LOG_FILES_ENABLE="${files}" \
+            "${CANDIDATE_IMAGE}" >/dev/null
+        # Nginx only passes existing scripts on, so that the request reaches the
+        # missing PHP-FPM. Before the first request, because Nginx caches a
+        # missing file (open_file_cache_errors).
+        put_file "${C}" /application/Web index.php ""
+        wait_for_port "http://localhost:${PORT}/" || fail "port did not come up"
+        curl -s -o /dev/null "http://localhost:${PORT}/index.php"
+        sleep 6  # wait for flush=5s of the file log
 
-    if [ "${fmt}" = "json" ]; then
-        logfile=/opt/flownative/log/nginx-access.json.log
-        pattern='"request_method": "GET"'
-    else
-        logfile=/opt/flownative/log/nginx-access.log
-        pattern='"GET /index.php HTTP/1.1" 502'
-    fi
+        if [ "${fmt}" = "json" ]; then
+            logfile=/opt/flownative/log/nginx-access.json.log
+            pattern='^\{"msec": .*"request_method": "GET"'
+        else
+            logfile=/opt/flownative/log/nginx-access.log
+            pattern='"GET /index.php HTTP/1.1" 502'
+        fi
 
-    check_present "access log (${fmt}) in the stream" \
-        "$(docker logs "${C}" 2>&1 | grep -c "${pattern}")"
-    # This is the file the Promtail addon scrapes:
-    check_present "access log (${fmt}) in the file" \
-        "$(docker exec "${C}" sh -c "grep -c '${pattern}' ${logfile} 2>/dev/null" || echo 0)"
+        check_present "access log (${fmt}) in the stream" \
+            "$(docker logs "${C}" 2>/dev/null | grep -cE "${pattern}")"
+        check_present "error log in the stream" \
+            "$(docker logs "${C}" 2>&1 >/dev/null | grep -c 'connect() failed')"
+
+        if [ "${files}" = "true" ]; then
+            # The file a container sharing the log volume reads:
+            check_present "access log (${fmt}) in the file" \
+                "$(read_file "${C}" "${logfile}" | grep -cE "${pattern}")"
+            check_present "error log in the file" \
+                "$(read_file "${C}" /opt/flownative/log/nginx-error.log | grep -c 'connect() failed')"
+        else
+            check_equals "no log files written" \
+                "$(count_entries "${C}" /opt/flownative/log)" "0"
+        fi
+    done
 done
-
-check_present "error log in the stream" \
-    "$(docker logs "${C}" 2>&1 | grep -c 'connect() failed')"
-check_present "error log in the file" \
-    "$(docker exec "${C}" sh -c "grep -c 'connect() failed' /opt/flownative/log/nginx-error.log 2>/dev/null" || echo 0)"
 
 heading "Result"
 echo "  Failed: ${FAILS}"
