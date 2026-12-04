@@ -144,3 +144,38 @@ create_application_volume() { # volume
     docker volume rm "$1" >/dev/null 2>&1 || true
     docker run --rm -v "$1:/application" --entrypoint true "${PHP_IMAGE}" >/dev/null 2>&1
 }
+
+# ---------------------------------------------------------------------------
+# The image contains no shell, so "docker exec" cannot run commands in it.
+# These helpers work with "docker cp" and "docker top" instead.
+
+# Writes a file into an existing directory of a container, creating the
+# directories in between. Only the new top-level entry is copied, so that
+# the owner and mode of the existing directory stay as they are. The files
+# belong to root and are readable by everyone.
+put_file() { # container, existing directory, relative path, content
+    local tmp
+    tmp=$(mktemp -d)
+    mkdir -p "$(dirname "${tmp}/$3")"
+    printf '%s\n' "$4" >"${tmp}/$3"
+    chmod -R a+rX "${tmp}"
+    docker cp -q "${tmp}/${3%%/*}" "$1:$2/"
+    rm -rf "${tmp}"
+}
+
+# Prints a file of a container, or nothing if it does not exist.
+read_file() { # container, path
+    docker cp -q "$1:$2" - 2>/dev/null | tar -xOf - 2>/dev/null
+}
+
+# Prints the number of entries in a directory of a container.
+count_entries() { # container, directory
+    docker cp -q "$1:$2/." - 2>/dev/null | tar -tf - | grep -cvE '^\./?$'
+}
+
+# Prints the name of the container's PID 1.
+pid1_name() { # container
+    local pid
+    pid=$(docker inspect -f '{{.State.Pid}}' "$1")
+    docker top "$1" -o pid,comm | awk -v pid="${pid}" '$1 == pid { print $2 }'
+}

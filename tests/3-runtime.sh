@@ -40,12 +40,13 @@ check_equals "missing dot file is denied" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.env")" "403"
 # Up to 5.1.x, the dot file location in static mode had no "deny all", so
 # existing files like .env or .git/config were served
-docker exec -u 0 "${C}" sh -c 'echo SECRET=1 > /usr/share/nginx/html/.env && mkdir -p /usr/share/nginx/html/.git && echo "[core]" > /usr/share/nginx/html/.git/config'
+put_file "${C}" /usr/share/nginx/html .env "SECRET=1"
+put_file "${C}" /usr/share/nginx/html .git/config "[core]"
 check_equals "existing dot file is denied" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.env")" "403"
 check_equals "file below a dot directory is denied" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.git/config")" "403"
-docker exec -u 0 "${C}" sh -c 'mkdir -p /usr/share/nginx/html/.well-known && echo "Contact: mailto:security@example.com" > /usr/share/nginx/html/.well-known/security.txt'
+put_file "${C}" /usr/share/nginx/html .well-known/security.txt "Contact: mailto:security@example.com"
 check_equals "file below .well-known is served" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.well-known/security.txt")" "200"
 check_equals "missing file below .well-known is not found" \
@@ -74,7 +75,7 @@ heading "Local persistent resources"
 cleanup
 docker run -d --name "${C}" -p "${PORT}:8080" "${CANDIDATE_IMAGE}" >/dev/null
 resource=/_Resources/Persistent/0123456789abcdef0123456789abcdef01234567
-docker exec -u root "${C}" sh -c "mkdir -p /application/Web${resource} && echo image > /application/Web${resource}/existing.jpg"
+put_file "${C}" /application/Web "${resource#/}/existing.jpg" image
 wait_for_port "http://localhost:${PORT}/" || fail "port did not come up"
 
 check_equals "existing resource is served" \
@@ -106,7 +107,7 @@ for files in false true; do
         # Nginx only passes existing scripts on, so that the request reaches the
         # missing PHP-FPM. Before the first request, because Nginx caches a
         # missing file (open_file_cache_errors).
-        docker exec -u root "${C}" touch /application/Web/index.php
+        put_file "${C}" /application/Web index.php ""
         wait_for_port "http://localhost:${PORT}/" || fail "port did not come up"
         curl -s -o /dev/null "http://localhost:${PORT}/index.php"
         sleep 6  # wait for flush=5s of the file log
@@ -127,12 +128,12 @@ for files in false true; do
         if [ "${files}" = "true" ]; then
             # The file a container sharing the log volume reads:
             check_present "access log (${fmt}) in the file" \
-                "$(docker exec "${C}" sh -c "grep -cE '${pattern}' ${logfile} 2>/dev/null" || echo 0)"
+                "$(read_file "${C}" "${logfile}" | grep -cE "${pattern}")"
             check_present "error log in the file" \
-                "$(docker exec "${C}" sh -c "grep -c 'connect() failed' /opt/flownative/log/nginx-error.log 2>/dev/null" || echo 0)"
+                "$(read_file "${C}" /opt/flownative/log/nginx-error.log | grep -c 'connect() failed')"
         else
             check_equals "no log files written" \
-                "$(docker exec "${C}" sh -c 'ls -A /opt/flownative/log | wc -l')" "0"
+                "$(count_entries "${C}" /opt/flownative/log)" "0"
         fi
     done
 done

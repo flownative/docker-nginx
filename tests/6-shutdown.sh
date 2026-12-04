@@ -38,11 +38,15 @@ BLOCK=$(printf 'location = /slow { alias /tmp/slow.bin; limit_rate 200k; }\n' | 
 docker run -d --name "${C}" -p "${PORT}:8080" \
     -e NGINX_CUSTOM_LOCATION_BLOCK_BASE64="${BLOCK}" \
     "${CANDIDATE_IMAGE}" >/dev/null
-docker exec "${C}" sh -c "head -c ${SIZE} /dev/zero > /tmp/slow.bin"
+slow=$(mktemp -d)
+head -c "${SIZE}" /dev/zero >"${slow}/slow.bin"
+chmod a+r "${slow}/slow.bin"
+docker cp -q "${slow}/slow.bin" "${C}:/tmp/"
+rm -rf "${slow}"
 wait_for_port "http://localhost:${PORT}/" || fail "port did not come up"
 
 check_equals "Nginx master is PID 1" \
-    "$(docker exec "${C}" cat /proc/1/comm)" "nginx"
+    "$(pid1_name "${C}")" "nginx"
 
 curl -s -o "${DOWNLOAD}" "http://localhost:${PORT}/slow" &
 curl_pid=$!

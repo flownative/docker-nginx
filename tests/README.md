@@ -141,6 +141,17 @@ test*, not in the image. Whoever works on them next saves time by knowing:
 - **`NGINX_ACCESS_LOG_ENABLE` only has an effect in Flow mode.** In static mode
   the code does not emit an `access_log` directive at all. Testing logging there
   would test something that never existed.
+- **The image contains no shell.** `docker exec` can only run Nginx itself.
+  The helpers in `lib.sh` work around that: `put_file` and `read_file` use
+  `docker cp`, `pid1_name` uses `docker top`. Raw requests from inside the pod
+  network, and waiting for PHP-FPM, go through the PHP container, which shares
+  the network namespace.
+- **`docker cp` resets existing directories.** Copying a tree onto an existing
+  directory applies the owner and mode of the copied directories to it.
+  `put_file` therefore copies only the new top-level entry.
+- **`1-render.sh` uses `nginx -T`.** It prints the configuration with every
+  include resolved, and works without a shell in both images. The output
+  contains `mime.types` and `fastcgi_params` as well, which are identical.
 - **The entrypoint logs to `/dev/stdout`.** When rendering the configuration,
   `[info]` lines and the banner end up in the same stream — `clean()` in
   `1-render.sh` filters them out.

@@ -57,12 +57,11 @@ render() { # image, outdir
         env_to_docker_args "${envspec}"
         # Any argument other than "run" is executed by the entrypoint after
         # initialization -- the configurations have been rendered by then.
+        # "nginx -T" prints them with every include resolved; it works the
+        # same in both images, which do not necessarily contain a shell.
         docker run --rm "${DOCKER_ARGS[@]}" "${image}" \
-            bash -c 'for f in "${NGINX_CONF_PATH}"/nginx.conf "${NGINX_CONF_PATH}"/sites-enabled/*.conf; do
-                         [ -e "$f" ] || continue
-                         echo "===== $(basename "$f") ====="
-                         cat "$f"
-                     done' \
+            /opt/flownative/nginx/sbin/nginx -T \
+                -c /opt/flownative/nginx/etc/nginx.conf -p /opt/flownative/nginx/etc \
             >"${outdir}/${name}.conf" 2>"${outdir}/${name}.stderr"
         printf '.'
     done <<<"${MATRIX}"

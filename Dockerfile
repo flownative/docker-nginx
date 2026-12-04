@@ -1,55 +1,58 @@
 # -----------------------------------------------------------------------------
-# Build envsubst for the target architecture.
-#
-# This image needs the Go implementation of envsubst, not the GNU one from
-# gettext: our templates escape Nginx' own variables as "$$var", which is
-# a8m/envsubst syntax that GNU envsubst does not understand.
+# Latest versions: https://packages.debian.org/trixie/nginx
+
+ARG NGINX_VERSION=1.26.3-3+deb13u12
+
+# -----------------------------------------------------------------------------
+# Build the entrypoint for the target architecture.
 #
 # The stage runs on the build platform and cross-compiles, so no emulation is
 # involved.
 
-FROM --platform=$BUILDPLATFORM golang:1-alpine AS envsubst-builder
+FROM --platform=$BUILDPLATFORM golang:1-alpine AS entrypoint-builder
 
-ARG ENVSUBST_VERSION=v1.4.2
 ARG TARGETOS
 ARG TARGETARCH
 
 WORKDIR /src
-RUN go mod init envsubst-build \
-    && go get github.com/a8m/envsubst/cmd/envsubst@${ENVSUBST_VERSION} \
+COPY entrypoint/go.mod entrypoint/go.sum ./
+RUN go mod download
+COPY entrypoint/ ./
+RUN go test ./... \
     && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-       go build -o /out/envsubst github.com/a8m/envsubst/cmd/envsubst
+       go build -trimpath -ldflags="-s -w" -o /out/entrypoint .
+
+# -----------------------------------------------------------------------------
+# Install Nginx on Debian and assemble the root file system of the image in
+# /rootfs: only the files of the packages Nginx needs at runtime, no shell, no
+# package manager and no other tools.
+
+FROM debian:trixie-slim AS rootfs-builder
+
+ARG NGINX_VERSION
+
+ENV FLOWNATIVE_LOG_PATH=/opt/flownative/log \
+    NGINX_BASE_PATH=/opt/flownative/nginx
+
+COPY root-files /
+COPY --from=entrypoint-builder /out/entrypoint /entrypoint
+RUN /build.sh
 
 # -----------------------------------------------------------------------------
 # The actual image
-#
-# Built directly on Debian instead of the Flownative base image: that one ships
-# Supervisor, syslog-ng and logrotate, and Supervisor pulls in Python. This
-# image runs Nginx as the only process and logs to stdout / stderr, so it needs
-# none of them. The hardening steps of the base image are repeated in build.sh.
 
-FROM debian:trixie-slim
+FROM scratch
 
 LABEL org.opencontainers.image.authors="Robert Lemke <robert@flownative.com>"
-LABEL org.opencontainers.image.base.name="docker.io/library/debian:trixie-slim"
 
-# -----------------------------------------------------------------------------
-# Nginx
-# Latest versions: https://packages.debian.org/trixie/nginx
+ARG NGINX_VERSION
 
-ENV NGINX_VERSION=1.26.3-3+deb13u12
-
-ENV FLOWNATIVE_LIB_PATH=/opt/flownative/lib \
+ENV NGINX_VERSION=${NGINX_VERSION} \
     FLOWNATIVE_LOG_PATH=/opt/flownative/log \
-    FLOWNATIVE_LOG_PATH_AND_FILENAME=/dev/stdout \
     NGINX_BASE_PATH=/opt/flownative/nginx \
-    LOG_DEBUG=false
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-COPY --from=harbor.flownative.io/docker/bash-library:1.13.5 /lib $FLOWNATIVE_LIB_PATH
-COPY --from=envsubst-builder /out/envsubst /usr/local/bin/envsubst
-
-COPY root-files /
-RUN /build.sh && rm /build.sh
+COPY --from=rootfs-builder /rootfs /
 
 EXPOSE 8080
 
@@ -58,5 +61,5 @@ EXPOSE 8080
 STOPSIGNAL SIGQUIT
 
 USER nginx
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/entrypoint"]
 CMD [ "run" ]

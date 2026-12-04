@@ -334,8 +334,7 @@ resource remains available through Nginx.
 
 This image is designed to run as a non-root container. Using an
 unprivileged user generally improves the security of an image, but may
-have a few side effects, especially when you try to debug something by
-logging in to the container using `docker exec`.
+have a few side effects when you try to debug something.
 
 When you are running this image with Docker or in a Kubernetes context,
 you can take advantage of the non-root approach by disallowing privilege
@@ -351,11 +350,25 @@ by telling Docker or Kubernetes, this won't be a problem in practice.
 However, be aware that you need to specify 8080 as the container port –
 otherwise you won't get a connection.
 
-Nginx is the only process in the container: the entrypoint renders the
-configuration and then replaces itself with the Nginx master process, which
-receives the container's stop signal directly. The image builds on
-`debian:trixie-slim` and contains no process supervisor, no syslog daemon and
-no Python or Perl interpreter. After the build, only the packages Nginx and the
-entrypoint need at runtime remain; apt is removed as well, so no packages can
-be installed in a running container. No binary has the setuid or setgid bit
-set.
+Nginx is the only process in the container: the entrypoint, a small static
+Go program, renders the configuration and then replaces itself with the Nginx
+master process, which receives the container's stop signal directly.
+
+The image is built from scratch. It contains Nginx, the libraries it loads,
+CA certificates, time zone data and the entrypoint, taken from the Debian
+packages of `debian:trixie-slim`, and nothing else: no shell, no package
+manager, no core utilities and no interpreter. An attacker who gets Nginx to
+run code finds no tools in the container. No file has the setuid or setgid
+bit set. The dpkg database lists exactly the packages the files come from,
+so security scanners still see what is inside.
+
+As there is no shell, `docker exec` can only run Nginx itself, for example
+to print the active configuration:
+
+```bash
+$ docker exec <container> /opt/flownative/nginx/sbin/nginx -T -c /opt/flownative/nginx/etc/nginx.conf -p /opt/flownative/nginx/etc
+```
+
+For anything else, attach a debug container which shares the process
+namespace, for example with `kubectl debug -it <pod> --image=busybox
+--target=<nginx container>`.
