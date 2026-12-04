@@ -2,7 +2,8 @@ daemon off;
 worker_processes  ${NGINX_WORKER_PROCESSES};
 
 pid ${NGINX_TMP_PATH}/nginx.pid;
-error_log ${FLOWNATIVE_LOG_PATH}/nginx-error.log ${NGINX_ERROR_LOG_LEVEL};
+error_log stderr ${NGINX_ERROR_LOG_LEVEL};
+${NGINX_ERROR_LOG_FILE_DIRECTIVE}
 
 load_module ${NGINX_BASE_PATH}/modules/ngx_http_headers_more_filter_module.so;
 

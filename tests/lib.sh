@@ -65,6 +65,9 @@ lifetime|NGINX_STATIC_FILES_LIFETIME=30d
 workers|NGINX_WORKER_PROCESSES=4
 errorloglevel|NGINX_ERROR_LOG_LEVEL=debug
 loglevel|NGINX_LOG_LEVEL=debug
+logfiles|NGINX_LOG_FILES_ENABLE=true
+logfiles-accesslog|NGINX_LOG_FILES_ENABLE=true;NGINX_ACCESS_LOG_ENABLE=true
+logfiles-accesslog-json-all|NGINX_LOG_FILES_ENABLE=true;NGINX_ACCESS_LOG_ENABLE=true;NGINX_ACCESS_LOG_FORMAT=json;NGINX_ACCESS_LOG_MODE=all
 EOF
 
 # ---------------------------------------------------------------------------

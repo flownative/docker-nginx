@@ -2,10 +2,11 @@
 #
 # Checks that "docker stop" shuts Nginx down gracefully.
 #
-# STOPSIGNAL is SIGQUIT, and it is delivered to PID 1 -- which is entrypoint.sh,
-# not Nginx. If the entrypoint ignores the signal, Docker kills the container
-# after its timeout. If supervisord passes it on as SIGTERM, Nginx only does a
-# "fast" shutdown and drops open connections immediately.
+# STOPSIGNAL is SIGQUIT, and it is delivered to PID 1. The entrypoint replaces
+# itself with Nginx, so that is the Nginx master process. If anything else ends
+# up as PID 1, it may ignore the signal, and Docker kills the container after
+# its timeout; on SIGTERM, Nginx only does a "fast" shutdown and drops open
+# connections immediately.
 #
 # The test therefore keeps a throttled download open during the stop: only a
 # graceful shutdown lets it finish.
@@ -30,16 +31,18 @@ require_image "${CANDIDATE_IMAGE}" || exit 1
 heading "Shutdown: docker stop ends Nginx gracefully"
 cleanup
 
-# At 200 KB/s the download takes several seconds. It has to run considerably
-# longer than the signal needs to reach Nginx: the entrypoint only reacts after
-# its "sleep 1.1", and supervisorctl does not start instantly. Otherwise the
-# download is done before Nginx could drop anything at all.
+# At 200 KB/s the download takes several seconds, considerably longer than the
+# signal needs to reach Nginx. Otherwise the download is done before Nginx
+# could drop anything at all.
 BLOCK=$(printf 'location = /slow { alias /tmp/slow.bin; limit_rate 200k; }\n' | base64)
 docker run -d --name "${C}" -p "${PORT}:8080" \
     -e NGINX_CUSTOM_LOCATION_BLOCK_BASE64="${BLOCK}" \
     "${CANDIDATE_IMAGE}" >/dev/null
 docker exec "${C}" sh -c "head -c ${SIZE} /dev/zero > /tmp/slow.bin"
 wait_for_port "http://localhost:${PORT}/" || fail "port did not come up"
+
+check_equals "Nginx master is PID 1" \
+    "$(docker exec "${C}" cat /proc/1/comm)" "nginx"
 
 curl -s -o "${DOWNLOAD}" "http://localhost:${PORT}/slow" &
 curl_pid=$!
@@ -59,8 +62,6 @@ check_equals "container exits regularly (not killed)" \
     "$(docker inspect -f '{{.State.ExitCode}}' "${C}")" "0"
 check_equals "running download is served to the end" \
     "${curl_rc}/$(wc -c < "${DOWNLOAD}" | tr -d ' ')" "0/${SIZE}"
-check_present "entrypoint says good bye" \
-    "$(docker logs "${C}" 2>&1 | grep -c 'Good bye')"
 echo "  (docker stop took ${elapsed}s)"
 
 heading "Result"

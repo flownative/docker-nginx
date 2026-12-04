@@ -38,14 +38,35 @@ The BEACH_NGINX_MODE variable follows legacy naming and will be renamed
 
 ### Logging
 
-By default, the access log is written to STDOUT, and the error log is
-redirected to STDERR. That way, you can follow logs by watching
-container logs with `docker logs` or using a similar mechanism in
-Kubernetes or your actual platform.
+Nginx writes the access log to STDOUT and the error log to STDERR. That way,
+you can follow logs by watching container logs with `docker logs` or using a
+similar mechanism in Kubernetes or your actual platform. The lines are
+written as they are, without any prefix, so every line of the JSON access log
+is a JSON document of its own.
 
-Additionally, logs are also stored in /opt/flownative/log/nginx-error.log
-and /opt/flownative/log/nginx-access.log. If the log format is "json",
-the access log file is /opt/flownative/log/nginx-access.json.log
+If another container needs the logs as files, for example because it reads
+them from a shared volume, set `NGINX_LOG_FILES_ENABLE` to "true". Nginx then
+writes the same lines to /opt/flownative/log/nginx-error.log and
+/opt/flownative/log/nginx-access.log as well. If the log format is "json", the
+access log file is /opt/flownative/log/nginx-access.json.log.
+
+This image does not rotate these files: whoever reads them is responsible for
+that. Nginx is never told to reopen its files, so rotate them with
+logrotate's `copytruncate`:
+
+```
+/opt/flownative/log/nginx-*.log {
+    rotate 1
+    daily
+    missingok
+    notifempty
+    minsize 100k
+    maxsize 50M
+    copytruncate
+}
+```
+
+Without rotation, the files keep growing until the volume is full.
 
 Note that the error log only contains errors related to the webserver itself.
 Requests resulting in status codes like 404 (not found) or 503 (internal
@@ -91,6 +112,7 @@ errors might keep Nginx from starting.
 | NGINX_ACCESS_LOG_FORMAT                     | string  | default                               | Format of the access log; possible values are "default" and "json"                                                                                                                                                |
 | NGINX_ACCESS_LOG_MODE                       | string  | dynamic                               | Defines which requests should be logged: "dynamic" only logs dynamic requests to PHP, "all" also includes requests to static files                                                                                |
 | NGINX_ACCESS_LOG_IGNORED_STATUS_CODES_REGEX | string  | ^[13]                                 | Regular expression which defines which status codes should NOT be logged into the access log                                                                                                                      |
+| NGINX_LOG_FILES_ENABLE                      | boolean | no                                    | If Nginx should write its logs to files in /opt/flownative/log in addition to stdout / stderr; see section about logging                                                                                          |
 | NGINX_CACHE_ENABLE                          | boolean | no                                    | If the FastCGI cache should be enabled; see section about caching                                                                                                                                                 |
 | NGINX_CACHE_NAME                            | string  | application                           | Name of the memory zone Nginx should use for caching                                                                                                                                                              |
 | NGINX_CACHE_DEFAULT_LIFETIME                | string  | 5s                                    | Cache lifetime, applied *only* when the upstream sends no cache headers; see section about caching                                                                                                                |
@@ -328,3 +350,12 @@ users port 8080 instead. Since you can map that port to any other port
 by telling Docker or Kubernetes, this won't be a problem in practice.
 However, be aware that you need to specify 8080 as the container port –
 otherwise you won't get a connection.
+
+Nginx is the only process in the container: the entrypoint renders the
+configuration and then replaces itself with the Nginx master process, which
+receives the container's stop signal directly. The image builds on
+`debian:trixie-slim` and contains no process supervisor, no syslog daemon and
+no Python or Perl interpreter. After the build, only the packages Nginx and the
+entrypoint need at runtime remain; apt is removed as well, so no packages can
+be installed in a running container. No binary has the setuid or setgid bit
+set.

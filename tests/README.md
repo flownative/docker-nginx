@@ -35,7 +35,7 @@ Configuration through environment variables:
 | `REFERENCE_IMAGE` | `harbor.flownative.io/docker/nginx:5.1.0` | The baseline it is compared against (`1-render.sh` only) |
 | `PHP_IMAGE` | `flownative/beach-php:8.4` | PHP-FPM for the end-to-end test (`4-php-fpm.sh` only) |
 | `ACCEPTED_DIFF` | see below | Differences `1-render.sh` tolerates; set it empty to tolerate none |
-| `NEW_CASES` | `^entrypoints\|^basicauth-static$` | Matrix entries for variables the reference does not know yet; `1-render.sh` only checks that they render. Set it empty once the reference knows them |
+| `NEW_CASES` | `^entrypoints\|^basicauth-static$\|^logfiles` | Matrix entries for variables the reference does not know yet; `1-render.sh` only checks that they render. Set it empty once the reference knows them |
 
 Every script exits with the number of failures as its exit code, `run-all.sh`
 with 0 or 1.
@@ -81,9 +81,8 @@ git worktree remove /tmp/nginx-baseline
 |---|---|
 | `1-render.sh` | **The core test.** Renders the configuration of both images across the whole variable matrix and compares it line by line. Everything except the deliberately changed lines has to be identical. |
 | `2-nginx-t.sh` | `nginx -t` across the same matrix. Catches syntax errors and a `headers_more` module which cannot be loaded. |
-| `3-runtime.sh` | Real requests: serving files, status endpoint, `more_set_headers`, local persistent resources, logging to file *and* stream. |
+| `3-runtime.sh` | Real requests: serving files, status endpoint, `more_set_headers`, local persistent resources, logging to stdout / stderr, and to files with `NGINX_LOG_FILES_ENABLE`. |
 | `4-php-fpm.sh` | End-to-end against the real `beach-php` image, including the startup race. |
-| `5-logrotate.sh` | That the logrotate configuration rotates the log files and Nginx writes to the new file afterwards. |
 | `6-shutdown.sh` | That `docker stop` arrives and Nginx serves a running download to the end. |
 | `7-php-resources.sh` | That uploaded files below `/_Resources/` are never run by PHP, also not through path info (`upload.phar/x.php`), against the real `beach-php` image. With `NGINX_PHP_ENTRY_POINTS`, that only the listed entry points are run. |
 
@@ -101,6 +100,8 @@ in the script as `ACCEPTED_DIFF`, as an extended regular expression):
 - `try_files $uri =404;` — added to the PHP locations, only existing scripts are passed to PHP
 - `deny all;` — added to the dot file location in static mode, dot files are denied there as well
 - `location ~ ^/\.well-known/.+ { allow all; }` — added in static mode, `.well-known` stays reachable despite the dot file rule
+- `error_log stderr` — instead of the log file; the file only with `NGINX_LOG_FILES_ENABLE`
+- `access_log /dev/stdout` — instead of the log file, without `buffer`; the file only with `NGINX_LOG_FILES_ENABLE`
 
 **This list is written against 5.1.0.** A change which deliberately alters the
 rendered configuration enters exactly those lines there and lists them here.
@@ -123,22 +124,17 @@ diff out/reference/cache.conf out/candidate/cache.conf
 While these tests were written, several failures turned out to be bugs *in the
 test*, not in the image. Whoever works on them next saves time by knowing:
 
-- **`maxsize 50M` means 52,428,800 bytes.** A file of 52,000,000 bytes does not
-  trigger the rotation, and logrotate does not report that as an error.
-- **logrotate only runs every fifth minute.** `logrotate-cron.sh` from the base
-  image checks `date +%M`. `5-logrotate.sh` therefore does not wait for it, but
-  performs the same call itself.
-- **The stream log comes from syslog-ng.** Nginx writes to the files only,
-  syslog-ng mirrors them to stdout. The JSON access log shows up there only with
-  `SYSLOG_JSON=true`, the text log only without it — a missing JSON log in the
-  stream is not a bug as long as that variable is unset.
-- **Do not request too early.** syslog-ng and supervisord need a few seconds
-  before Nginx listens. Fixed `sleep`s were too tight, hence `wait_for_http` and
-  `wait_for_port` (which accepts a 502 as well).
-- **The shutdown download has to run long enough.** It takes about two seconds
-  until SIGQUIT reaches Nginx (`sleep 1.1` in the entrypoint, plus starting
-  supervisorctl). A shorter download is finished before that, and the test
-  passes even on a "fast shutdown".
+- **The access log goes to stdout, the error log to stderr.** `docker logs`
+  keeps the two streams apart, so `3-runtime.sh` checks each of them on its
+  own: `2>/dev/null` for the access log, `2>&1 >/dev/null` for the error log.
+- **The log files are flushed every five seconds.** Unlike stdout, the files
+  are written with `buffer=256k flush=5s`, so the test waits before it reads
+  them.
+- **Do not request too early.** Nginx needs a moment before it listens. Fixed
+  `sleep`s were too tight, hence `wait_for_http` and `wait_for_port` (which
+  accepts a 502 as well).
+- **The shutdown download has to run long enough.** A download which is done
+  before SIGQUIT reaches Nginx lets the test pass even on a "fast shutdown".
 - **Access log lines show up more than once.** The error log contains the
   request line as well, and Nginx retries failed upstreams. That is why
   `check_present` checks for "at least once", not for "exactly once".
@@ -173,6 +169,5 @@ they find the bugs which have been fixed since:
 ```bash
 CANDIDATE_IMAGE=harbor.flownative.io/docker/nginx:5.0.1 ./2-nginx-t.sh    # 4 failures
 CANDIDATE_IMAGE=harbor.flownative.io/docker/nginx:5.0.1 ./4-php-fpm.sh    # "no live upstreams"
-CANDIDATE_IMAGE=harbor.flownative.io/docker/nginx:5.0.1 ./5-logrotate.sh  # no rotation
 CANDIDATE_IMAGE=harbor.flownative.io/docker/nginx:5.0.1 ./6-shutdown.sh   # killed after 30s
 ```

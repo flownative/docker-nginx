@@ -292,12 +292,21 @@ EOM
     staticAccessLogDirective=""
 
     if is_boolean_yes "${NGINX_ACCESS_LOG_ENABLE}"; then
+        local accessLogFormat accessLogFilename
         if [ "${NGINX_ACCESS_LOG_FORMAT}" == "json" ]; then
             info "Nginx: Enabling access log using format 'json' ..."
-            dynamicAccessLogDirective="    access_log ${FLOWNATIVE_LOG_PATH}/nginx-access.json.log main_json buffer=256k flush=5s if=\$status_is_enabled_for_access_log;"
+            accessLogFormat=main_json
+            accessLogFilename=nginx-access.json.log
         else
             info "Nginx: Enabling access log using format 'default' ..."
-            dynamicAccessLogDirective="    access_log ${FLOWNATIVE_LOG_PATH}/nginx-access.log main_ext buffer=256k flush=5s if=\$status_is_enabled_for_access_log;"
+            accessLogFormat=main_ext
+            accessLogFilename=nginx-access.log
+        fi
+        # No buffer for stdout: all workers share the pipe, and only writes up
+        # to 4 KB are atomic there, so buffered chunks would tear lines apart.
+        dynamicAccessLogDirective="    access_log /dev/stdout ${accessLogFormat} if=\$status_is_enabled_for_access_log;"
+        if is_boolean_yes "${NGINX_LOG_FILES_ENABLE}"; then
+            dynamicAccessLogDirective+=" access_log ${FLOWNATIVE_LOG_PATH}/${accessLogFilename} ${accessLogFormat} buffer=256k flush=5s if=\$status_is_enabled_for_access_log;"
         fi
     else
         info "Nginx: Access log is disabled"

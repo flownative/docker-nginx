@@ -30,6 +30,7 @@ export NGINX_ACCESS_LOG_ENABLE="${NGINX_ACCESS_LOG_ENABLE:-false}"
 export NGINX_ACCESS_LOG_MODE="${NGINX_ACCESS_LOG_MODE:-dynamic}"
 export NGINX_ACCESS_LOG_FORMAT="${NGINX_ACCESS_LOG_FORMAT:-default}"
 export NGINX_ACCESS_LOG_IGNORED_STATUS_CODES_REGEX="${NGINX_ACCESS_LOG_IGNORED_STATUS_CODES_REGEX:-^[13]}"
+export NGINX_LOG_FILES_ENABLE="${NGINX_LOG_FILES_ENABLE:-false}"
 
 export NGINX_CACHE_PATH="${NGINX_CACHE_PATH:-${NGINX_BASE_PATH}/cache/application}"
 export NGINX_CACHE_ENABLE="${NGINX_CACHE_ENABLE:-no}"
@@ -114,10 +115,30 @@ EOM
 nginx_initialize() {
     info "Nginx: Initializing ..."
 
+    # Nginx always logs to stdout / stderr. The files are for setups which
+    # read the logs from a volume shared with another container; that one is
+    # responsible for rotating them, for example with logrotate's
+    # "copytruncate", as Nginx is never told to reopen them.
+    export NGINX_ERROR_LOG_FILE_DIRECTIVE=""
+    if is_boolean_yes "${NGINX_LOG_FILES_ENABLE}"; then
+        info "Nginx: Writing log files to ${FLOWNATIVE_LOG_PATH} in addition to stdout / stderr ..."
+        NGINX_ERROR_LOG_FILE_DIRECTIVE="error_log ${FLOWNATIVE_LOG_PATH}/nginx-error.log ${NGINX_ERROR_LOG_LEVEL};"
+    fi
+
     envsubst < "${NGINX_CONF_PATH}/nginx.conf.template" > "${NGINX_CONF_PATH}/nginx.conf"
     file_move_if_exists "${NGINX_CONF_PATH}/mime.types.template" "${NGINX_CONF_PATH}/mime.types"
+}
 
-    # Create a file descriptor for the Nginx stdout output and clean up the log
-    # lines a bit:
-    exec 4> >(sed -e "s/^\([0-9\/-]* [0-9:,]*\)/\1     OUTPUT Nginx:/")
+# ---------------------------------------------------------------------------------------
+# nginx_start() - Replace the current process with the Nginx master process
+#
+# Nginx becomes PID 1 and receives the container's stop signal directly. SIGQUIT
+# makes it finish open requests before exiting.
+#
+# @global NGINX_* The NGINX_* environment variables
+# @return Does not return
+#
+nginx_start() {
+    info "Nginx: Starting ..."
+    exec "${NGINX_BASE_PATH}/sbin/nginx" -e stderr -c "${NGINX_CONF_PATH}/nginx.conf" -p "${NGINX_CONF_PATH}"
 }

@@ -25,10 +25,15 @@ OUTDIR="${OUTDIR:-./out}"
 #   try_files     -> added: only existing scripts are passed to PHP
 #   deny all      -> added: dot files are denied in static mode as well
 #   .well-known   -> added: exempt from the dot file rule in static mode
+#   error_log     -> stderr instead of the log file
+#   access_log    -> stdout instead of the log file, without buffer
 DEFAULT_ACCEPTED_DIFF='^< +try_files \$uri -404;$|^> +try_files \$uri =404;$'
 DEFAULT_ACCEPTED_DIFF+='|^> +location ~ \^/_Resources/\.\*\\\.php\$ \{$|^> +return 404;$|^> +\}$'
 DEFAULT_ACCEPTED_DIFF+='|^> +deny all;$'
 DEFAULT_ACCEPTED_DIFF+='|^> +location ~ \^/\\\.well-known/\.\+ \{$|^> +allow all;$'
+DEFAULT_ACCEPTED_DIFF+='|^< error_log /opt/flownative/log/nginx-error\.log [a-z]+;$|^> error_log stderr [a-z]+;$'
+DEFAULT_ACCEPTED_DIFF+='|^< +access_log /opt/flownative/log/nginx-access(\.json)?\.log main_(ext|json) buffer=256k flush=5s if=\$status_is_enabled_for_access_log;$'
+DEFAULT_ACCEPTED_DIFF+='|^> +access_log /dev/stdout main_(ext|json) if=\$status_is_enabled_for_access_log;$'
 ACCEPTED_DIFF="${ACCEPTED_DIFF-${DEFAULT_ACCEPTED_DIFF}}"
 
 # Matrix entries for variables the reference image does not know yet, as an
@@ -37,7 +42,8 @@ ACCEPTED_DIFF="${ACCEPTED_DIFF-${DEFAULT_ACCEPTED_DIFF}}"
 # 2-nginx-t.sh and for their effect by 7-php-resources.sh.
 #   entrypoints      -> NGINX_PHP_ENTRY_POINTS, added in 5.2.0
 #   basicauth-static -> HTTP Basic Auth in static mode, added in 5.2.0
-DEFAULT_NEW_CASES='^entrypoints|^basicauth-static$'
+#   logfiles         -> NGINX_LOG_FILES_ENABLE, added in 6.0.0
+DEFAULT_NEW_CASES='^entrypoints|^basicauth-static$|^logfiles'
 NEW_CASES="${NEW_CASES-${DEFAULT_NEW_CASES}}"
 
 # ---------------------------------------------------------------------------

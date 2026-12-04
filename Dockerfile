@@ -22,10 +22,16 @@ RUN go mod init envsubst-build \
 
 # -----------------------------------------------------------------------------
 # The actual image
+#
+# Built directly on Debian instead of the Flownative base image: that one ships
+# Supervisor, syslog-ng and logrotate, and Supervisor pulls in Python. This
+# image runs Nginx as the only process and logs to stdout / stderr, so it needs
+# none of them. The hardening steps of the base image are repeated in build.sh.
 
-FROM harbor.flownative.io/docker/base:trixie-slim
+FROM debian:trixie-slim
 
 LABEL org.opencontainers.image.authors="Robert Lemke <robert@flownative.com>"
+LABEL org.opencontainers.image.base.name="docker.io/library/debian:trixie-slim"
 
 # -----------------------------------------------------------------------------
 # Nginx
@@ -34,32 +40,16 @@ LABEL org.opencontainers.image.authors="Robert Lemke <robert@flownative.com>"
 ENV NGINX_VERSION=1.26.3-3+deb13u12
 
 ENV FLOWNATIVE_LIB_PATH=/opt/flownative/lib \
+    FLOWNATIVE_LOG_PATH=/opt/flownative/log \
+    FLOWNATIVE_LOG_PATH_AND_FILENAME=/dev/stdout \
     NGINX_BASE_PATH=/opt/flownative/nginx \
     LOG_DEBUG=false
 
-USER root
-
-# Packages are needed for the following reasons:
-#
-# nginx             Nginx web server (includes core modules: SSL, HTTP/2, HTTP/3, realip, etc.)
-# nginx-common      Nginx configuration files and common resources
-# libnginx-mod-http-headers-more-filter  Add, set, and clear headers in responses
-# ca-certificates   Up to date CA certificates for validation
-# procps            Process functions used for checking running status and stopping Nginx
-
-RUN install_packages \
-    nginx=${NGINX_VERSION} \
-    nginx-common=${NGINX_VERSION} \
-    libnginx-mod-http-headers-more-filter \
-    ca-certificates \
-    procps \
-    && rm /etc/nginx/sites-available/default \
-    && rm /etc/nginx/sites-enabled/default
-
+COPY --from=harbor.flownative.io/docker/bash-library:1.13.5 /lib $FLOWNATIVE_LIB_PATH
 COPY --from=envsubst-builder /out/envsubst /usr/local/bin/envsubst
 
 COPY root-files /
-RUN /build.sh
+RUN /build.sh && rm /build.sh
 
 EXPOSE 8080
 
