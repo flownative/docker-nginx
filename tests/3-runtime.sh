@@ -45,6 +45,11 @@ check_equals "existing dot file is denied" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.env")" "403"
 check_equals "file below a dot directory is denied" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.git/config")" "403"
+docker exec -u 0 "${C}" sh -c 'mkdir -p /usr/share/nginx/html/.well-known && echo "Contact: mailto:security@example.com" > /usr/share/nginx/html/.well-known/security.txt'
+check_equals "file below .well-known is served" \
+    "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.well-known/security.txt")" "200"
+check_equals "missing file below .well-known is not found" \
+    "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/.well-known/missing")" "404"
 
 # ------------------------------------------------------------- headers_more
 # None of the shipped configurations uses the module, but customers inject it

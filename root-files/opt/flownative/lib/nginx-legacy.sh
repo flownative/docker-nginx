@@ -451,6 +451,11 @@ server {
 
     ${authBasicDirectives}
 
+    # allow .well-known/... in root; must stay in front of the dot file rule below
+    location ~ ^/\\.well-known/.+ {
+        allow all;
+    }
+
     # deny files starting with a dot (having "/." in the path)
     location ~ /\\. {
         deny all;
