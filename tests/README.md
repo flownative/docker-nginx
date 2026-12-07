@@ -152,6 +152,9 @@ test*, not in the image. Whoever works on them next saves time by knowing:
 - **`1-render.sh` uses `nginx -T`.** It prints the configuration with every
   include resolved, and works without a shell in both images. The output
   contains `mime.types` and `fastcgi_params` as well, which are identical.
+- **`1-render.sh` ignores indentation and blank lines.** They carry no
+  meaning for Nginx, and the templates in `entrypoint/templates/` lay out the
+  server blocks differently than the shell scripts of earlier versions did.
 - **The entrypoint logs to `/dev/stdout`.** When rendering the configuration,
   `[info]` lines and the banner end up in the same stream — `clean()` in
   `1-render.sh` filters them out.

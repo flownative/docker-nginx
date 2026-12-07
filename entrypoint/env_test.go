@@ -1,9 +1,7 @@
 package main
 
 import (
-	"regexp"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -46,32 +44,6 @@ func TestIsBooleanYes(t *testing.T) {
 	for _, value := range []string{"", "0", "no", "false", "off", "y"} {
 		if isBooleanYes(value) {
 			t.Errorf("isBooleanYes(%q) = true, want false", value)
-		}
-	}
-}
-
-func TestFillPanicsOnMissingValue(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("fill() did not panic on a placeholder without value")
-		}
-	}()
-	fill("{{MISSING}}", map[string]string{})
-}
-
-func TestFillReplacesEveryPlaceholder(t *testing.T) {
-	blocks := []string{flowServerStart, flowWellKnownLocation, flowFixedLocations, phpLocationStart,
-		phpLocationErrorPage, phpLocationParameters, phpLocationCache, phpDenyLocation, assetProxyLocations,
-		fallbackLocations, localResourcesLocation, flowServerEnd, staticServer, statusServer, customMetricsServer}
-	values := map[string]string{}
-	for _, block := range blocks {
-		for _, name := range regexp.MustCompile(`\{\{([A-Z_]+)\}\}`).FindAllStringSubmatch(block, -1) {
-			values[name[1]] = "value"
-		}
-	}
-	for _, block := range blocks {
-		if rendered := fill(block, values); strings.Contains(rendered, "{{") {
-			t.Errorf("placeholder left in rendered block:\n%s", rendered)
 		}
 	}
 }

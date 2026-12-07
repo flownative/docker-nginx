@@ -330,6 +330,23 @@ resource remains available through Nginx.
 > browsers and CDNs independently of this. Resources they already cached are
 > not affected by the Nginx cache.
 
+## How the configuration is rendered
+
+When the container starts, the entrypoint renders the Nginx configuration
+from the environment variables and then starts Nginx:
+
+- `root-files/opt/flownative/nginx/etc/nginx.conf.template` becomes
+  `nginx.conf`. It is a plain file in the image; `${VARIABLE}` is replaced by
+  the variable's value, and `$$` stands for Nginx' own `$`.
+- The server blocks in `sites-enabled/` come from the templates in
+  `entrypoint/templates/`, one file per server block, written as
+  [Go templates](https://pkg.go.dev/text/template). They are compiled into
+  the entrypoint. The values, and the decisions which parts are enabled, are
+  made in `entrypoint/sites.go`.
+
+To change a server block, edit its template, and run the tests in `tests/`
+to see how the change affects the rendered configuration.
+
 ## Security aspects
 
 This image is designed to run as a non-root container. Using an

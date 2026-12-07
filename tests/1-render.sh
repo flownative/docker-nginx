@@ -73,14 +73,15 @@ render() { # image, outdir
 #
 # The entrypoint logs to /dev/stdout via info(), and so does its banner; both
 # end up in the same stream as the configuration. Comments are removed as well,
-# so that changing a comment does not add noise to the comparison.
+# so that changing a comment does not add noise to the comparison, and so is
+# the indentation, which carries no meaning for Nginx.
 #
 clean() {
     grep -v '^\[info\]' "$1" \
-        | sed -e 's/\x1b\[[0-9;]*m//g' \
-        | grep -vE '^\s*#' \
-        | grep -v '^ *$' \
-        | grep -vE 'Flownative|handcrafted|www\.flownative\.com|^ *NGINX *$'
+        | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+        | grep -vE '^#' \
+        | grep -v '^$' \
+        | grep -vE 'Flownative|handcrafted|www\.flownative\.com|^NGINX$'
 }
 
 heading "Rendering configurations: ${REFERENCE_IMAGE}"
