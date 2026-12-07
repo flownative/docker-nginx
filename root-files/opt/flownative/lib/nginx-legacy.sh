@@ -76,6 +76,8 @@ export NGINX_AUTH_BASIC_ENCODED_HASHED_PASSWORD=${NGINX_AUTH_BASIC_ENCODED_HASHE
 
 export NGINX_ENABLE_UNDERSCORES_IN_HEADERS=${NGINX_ENABLE_UNDERSCORES_IN_HEADERS:-no}
 
+export NGINX_HTTP2_ENABLE=${NGINX_HTTP2_ENABLE:-no}
+
 export NGINX_STATIC_ROOT=${NGINX_STATIC_ROOT:-/var/www/html}
 EOF
 }
@@ -211,6 +213,7 @@ nginx_legacy_initialize_flow() {
 
 server {
     listen *:8080 default_server;
+    ${http2Directive}
 
     root ${BEACH_APPLICATION_PATH}/Web;
 
@@ -446,6 +449,7 @@ nginx_legacy_initialize_static() {
     cat >"${NGINX_CONF_PATH}/sites-enabled/default.conf" <<-EOM
 server {
     listen *:8080 default_server;
+    ${http2Directive}
 
     root ${NGINX_STATIC_ROOT};
 
@@ -588,6 +592,16 @@ nginx_legacy_initialize() {
         underScoresInHeadersDirective="underscores_in_headers on;"
     else
         underScoresInHeadersDirective="underscores_in_headers off;"
+    fi
+
+    # Only the site on port 8080 speaks HTTP/2, the status and metrics servers
+    # stay on HTTP/1.x. Without TLS there is no ALPN: clients have to start with
+    # the HTTP/2 preface (prior knowledge), everything else is served as HTTP/1.x
+    # on the same port.
+    http2Directive=""
+    if is_boolean_yes "${NGINX_HTTP2_ENABLE}"; then
+        info "Nginx: Enabling HTTP/2 (h2c) on port 8080 ..."
+        http2Directive="http2 on;"
     fi
 
     # Consumed by the Flow site; the custom metrics server is not exposed and stays unrestricted

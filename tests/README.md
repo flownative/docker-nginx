@@ -35,7 +35,7 @@ Configuration through environment variables:
 | `REFERENCE_IMAGE` | `harbor.flownative.io/docker/nginx:5.1.0` | The baseline it is compared against (`1-render.sh` only) |
 | `PHP_IMAGE` | `flownative/beach-php:8.4` | PHP-FPM for the end-to-end test (`4-php-fpm.sh` only) |
 | `ACCEPTED_DIFF` | see below | Differences `1-render.sh` tolerates; set it empty to tolerate none |
-| `NEW_CASES` | `^entrypoints\|^basicauth-static$` | Matrix entries for variables the reference does not know yet; `1-render.sh` only checks that they render. Set it empty once the reference knows them |
+| `NEW_CASES` | `^entrypoints\|^basicauth-static$\|^http2(-static)?$` | Matrix entries for variables the reference does not know yet; `1-render.sh` only checks that they render. Set it empty once the reference knows them |
 
 Every script exits with the number of failures as its exit code, `run-all.sh`
 with 0 or 1.
@@ -86,6 +86,7 @@ git worktree remove /tmp/nginx-baseline
 | `5-logrotate.sh` | That the logrotate configuration rotates the log files and Nginx writes to the new file afterwards. |
 | `6-shutdown.sh` | That `docker stop` arrives and Nginx serves a running download to the end. |
 | `7-php-resources.sh` | That uploaded files below `/_Resources/` are never run by PHP, also not through path info (`upload.phar/x.php`), against the real `beach-php` image. With `NGINX_PHP_ENTRY_POINTS`, that only the listed entry points are run. |
+| `8-http2.sh` | With `NGINX_HTTP2_ENABLE`: HTTP/2 with prior knowledge on 8080 against the real `beach-php` image, while HTTP/1.0, HTTP/1.1, a kubelet-style probe and `Upgrade: h2c` keep getting HTTP/1.1 there and the status server on 8081 stays HTTP/1.x only. Without the variable, 8080 does not speak HTTP/2. |
 
 `lib.sh` holds the variable matrix and the shared helpers. Anyone introducing a
 new environment variable adds it there — `1-render.sh` and `2-nginx-t.sh` then
@@ -175,4 +176,11 @@ CANDIDATE_IMAGE=harbor.flownative.io/docker/nginx:5.0.1 ./2-nginx-t.sh    # 4 fa
 CANDIDATE_IMAGE=harbor.flownative.io/docker/nginx:5.0.1 ./4-php-fpm.sh    # "no live upstreams"
 CANDIDATE_IMAGE=harbor.flownative.io/docker/nginx:5.0.1 ./5-logrotate.sh  # no rotation
 CANDIDATE_IMAGE=harbor.flownative.io/docker/nginx:5.0.1 ./6-shutdown.sh   # killed after 30s
+```
+
+`8-http2.sh` fails against any image which does not know `NGINX_HTTP2_ENABLE`, with the
+five HTTP/2 checks on port 8080:
+
+```bash
+CANDIDATE_IMAGE=harbor.flownative.io/docker/nginx:5.2.1 ./8-http2.sh      # 5 failures
 ```

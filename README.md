@@ -114,6 +114,7 @@ errors might keep Nginx from starting.
 | NGINX_AUTH_BASIC_USERNAME                   | string  |                                       | Username for HTTP Basic Authentication                                                                                                                                                                            |
 | NGINX_AUTH_BASIC_ENCODED_HASHED_PASSWORD    | string  |                                       | Base64-encoded hashed password (using httpasswd) for HTTP Basic Authentication                                                                                                                                    |
 | NGINX_ENABLE_UNDERSCORES_IN_HEADERS         | boolean | no                                    | Enables or disables the use of underscores in client request header fields.                                                                                                                                       |
+| NGINX_HTTP2_ENABLE                          | boolean | no                                    | If the site on port 8080 should also speak HTTP/2 without TLS (h2c, prior knowledge only); HTTP/1.x keeps working on the same port. See section about HTTP/2                                                       |
 | BEACH_NGINX_CUSTOM_METRICS_ENABLE           | boolean | no                                    | If support for a custom metrics endpoint should be enabled                                                                                                                                                        |
 | BEACH_NGINX_CUSTOM_METRICS_SOURCE_PATH      | string  | /metrics                              | Path where metrics are located                                                                                                                                                                                    |
 | BEACH_NGINX_CUSTOM_METRICS_TARGET_PORT      | integer | 8082                                  | Port at which Nginx should listen to provide the metrics for scraping                                                                                                                                             |
@@ -246,6 +247,25 @@ od -A d -t u8 -N 48 <cache-file>
 Requests carrying a `Neos_Session` cookie bypass the cache, so a logged-in
 editor never sees cached output — reproduce caching issues in a private
 browser window.
+
+## HTTP/2
+
+With `NGINX_HTTP2_ENABLE=true`, the site on port 8080 speaks HTTP/2 in
+addition to HTTP/1.x. This is meant for a reverse proxy or gateway in front
+of the container which talks HTTP/2 to its backends, for example a Kubernetes
+Gateway with `appProtocol: kubernetes.io/h2c` on the Service port.
+
+The image does not terminate TLS, so there is no protocol negotiation (ALPN):
+a client has to open the connection with the HTTP/2 preface ("prior
+knowledge"). Nginx does not implement the upgrade from HTTP/1.1 to h2c, a
+request with `Upgrade: h2c` is answered in HTTP/1.1. Clients which do not
+speak HTTP/2, such as Kubernetes probes, keep working on the same port.
+
+The status server (`BEACH_NGINX_STATUS_PORT`) and the custom metrics server
+stay HTTP/1.x only.
+
+PHP sees `SERVER_PROTOCOL` as `HTTP/2.0` for requests which arrive over
+HTTP/2.
 
 ## Connecting to PHP-FPM
 

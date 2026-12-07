@@ -20,6 +20,7 @@ TESTS=(
     "5-logrotate.sh"
     "6-shutdown.sh"
     "7-php-resources.sh"
+    "8-http2.sh"
 )
 
 echo "Candidate : ${CANDIDATE_IMAGE}"
