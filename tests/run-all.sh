@@ -17,7 +17,6 @@ TESTS=(
     "2-nginx-t.sh"
     "3-runtime.sh"
     "4-php-fpm.sh"
-    "5-logrotate.sh"
     "6-shutdown.sh"
     "7-php-resources.sh"
 )

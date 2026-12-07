@@ -19,7 +19,7 @@ while IFS='|' read -r name envspec; do
     env_to_docker_args "${envspec}"
 
     if out=$(docker run --rm "${DOCKER_ARGS[@]}" "${CANDIDATE_IMAGE}" \
-        bash -c '"${NGINX_BASE_PATH}/sbin/nginx" -t -c "${NGINX_CONF_PATH}/nginx.conf" -p "${NGINX_CONF_PATH}"' 2>&1); then
+        /opt/flownative/nginx/sbin/nginx -t -c /opt/flownative/nginx/etc/nginx.conf -p /opt/flownative/nginx/etc 2>&1); then
         pass "${name}"
     else
         fail "${name}" "$(grep -E 'emerg' <<<"${out}" | head -1)"

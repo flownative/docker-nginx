@@ -1,65 +1,58 @@
 # -----------------------------------------------------------------------------
-# Build envsubst for the target architecture.
-#
-# This image needs the Go implementation of envsubst, not the GNU one from
-# gettext: our templates escape Nginx' own variables as "$$var", which is
-# a8m/envsubst syntax that GNU envsubst does not understand.
+# Latest versions: https://packages.debian.org/trixie/nginx
+
+ARG NGINX_VERSION=1.26.3-3+deb13u12
+
+# -----------------------------------------------------------------------------
+# Build the entrypoint for the target architecture.
 #
 # The stage runs on the build platform and cross-compiles, so no emulation is
 # involved.
 
-FROM --platform=$BUILDPLATFORM golang:1-alpine AS envsubst-builder
+FROM --platform=$BUILDPLATFORM golang:1-alpine AS entrypoint-builder
 
-ARG ENVSUBST_VERSION=v1.4.2
 ARG TARGETOS
 ARG TARGETARCH
 
 WORKDIR /src
-RUN go mod init envsubst-build \
-    && go get github.com/a8m/envsubst/cmd/envsubst@${ENVSUBST_VERSION} \
+COPY entrypoint/go.mod entrypoint/go.sum ./
+RUN go mod download
+COPY entrypoint/ ./
+RUN go test ./... \
     && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-       go build -o /out/envsubst github.com/a8m/envsubst/cmd/envsubst
+       go build -trimpath -ldflags="-s -w" -o /out/entrypoint .
+
+# -----------------------------------------------------------------------------
+# Install Nginx on Debian and assemble the root file system of the image in
+# /rootfs: only the files of the packages Nginx needs at runtime, no shell, no
+# package manager and no other tools.
+
+FROM debian:trixie-slim AS rootfs-builder
+
+ARG NGINX_VERSION
+
+ENV FLOWNATIVE_LOG_PATH=/opt/flownative/log \
+    NGINX_BASE_PATH=/opt/flownative/nginx
+
+COPY root-files /
+COPY --from=entrypoint-builder /out/entrypoint /entrypoint
+RUN /build.sh
 
 # -----------------------------------------------------------------------------
 # The actual image
 
-FROM harbor.flownative.io/docker/base:trixie-slim
+FROM scratch
 
 LABEL org.opencontainers.image.authors="Robert Lemke <robert@flownative.com>"
 
-# -----------------------------------------------------------------------------
-# Nginx
-# Latest versions: https://packages.debian.org/trixie/nginx
+ARG NGINX_VERSION
 
-ENV NGINX_VERSION=1.26.3-3+deb13u12
-
-ENV FLOWNATIVE_LIB_PATH=/opt/flownative/lib \
+ENV NGINX_VERSION=${NGINX_VERSION} \
+    FLOWNATIVE_LOG_PATH=/opt/flownative/log \
     NGINX_BASE_PATH=/opt/flownative/nginx \
-    LOG_DEBUG=false
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-USER root
-
-# Packages are needed for the following reasons:
-#
-# nginx             Nginx web server (includes core modules: SSL, HTTP/2, HTTP/3, realip, etc.)
-# nginx-common      Nginx configuration files and common resources
-# libnginx-mod-http-headers-more-filter  Add, set, and clear headers in responses
-# ca-certificates   Up to date CA certificates for validation
-# procps            Process functions used for checking running status and stopping Nginx
-
-RUN install_packages \
-    nginx=${NGINX_VERSION} \
-    nginx-common=${NGINX_VERSION} \
-    libnginx-mod-http-headers-more-filter \
-    ca-certificates \
-    procps \
-    && rm /etc/nginx/sites-available/default \
-    && rm /etc/nginx/sites-enabled/default
-
-COPY --from=envsubst-builder /out/envsubst /usr/local/bin/envsubst
-
-COPY root-files /
-RUN /build.sh
+COPY --from=rootfs-builder /rootfs /
 
 EXPOSE 8080
 
@@ -68,5 +61,5 @@ EXPOSE 8080
 STOPSIGNAL SIGQUIT
 
 USER nginx
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/entrypoint"]
 CMD [ "run" ]

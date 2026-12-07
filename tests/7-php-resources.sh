@@ -48,7 +48,7 @@ docker run -d --name "${CN}" -p "${PORT}:8080" -v "${VOL}:/application" \
     -e BEACH_NGINX_CUSTOM_METRICS_ENABLE=true "${CANDIDATE_IMAGE}" >/dev/null
 docker run -d --name "${CP}" --network "container:${CN}" -v "${VOL}:/application" "${PHP_IMAGE}" >/dev/null 2>&1
 for _ in $(seq 1 30); do
-    docker exec "${CN}" bash -c ': </dev/tcp/127.0.0.1/9000' 2>/dev/null && break
+    docker exec "${CP}" bash -c ': </dev/tcp/127.0.0.1/9000' 2>/dev/null && break
     sleep 2
 done
 
@@ -96,7 +96,7 @@ check_equals "persistent resource is served as file" \
     "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}${persistent}/poc.phar")" "200"
 
 echo "  Custom metrics server:"
-body=$(docker exec "${CN}" bash -c "exec 3<>/dev/tcp/127.0.0.1/8082; printf 'GET ${persistent}/poc.phar/x.php HTTP/1.0\r\n\r\n' >&3; cat <&3")
+body=$(docker exec "${CP}" bash -c "exec 3<>/dev/tcp/127.0.0.1/8082; printf 'GET ${persistent}/poc.phar/x.php HTTP/1.0\r\n\r\n' >&3; cat <&3")
 if [[ "${body}" == *"${MARKER}"* ]]; then
     fail "metrics: persistent .phar via path info" "RUN by PHP"
 else
@@ -136,7 +136,7 @@ check_equals "path info below index.php is routed to Flow" "$(curl -s "http://lo
 check_equals "listed entry point" "$(curl -s "http://localhost:${PORT}/backend/api.php")" "API-OK"
 
 echo "  Custom metrics server (not restricted):"
-body=$(docker exec "${CE}" bash -c "exec 3<>/dev/tcp/127.0.0.1/8082; printf 'GET /metrics HTTP/1.0\r\n\r\n' >&3; cat <&3")
+body=$(docker exec "${CEP}" bash -c "exec 3<>/dev/tcp/127.0.0.1/8082; printf 'GET /metrics HTTP/1.0\r\n\r\n' >&3; cat <&3")
 check_equals "metrics: rendered through index.php" "$(tail -1 <<<"${body}")" "INDEX-OK"
 
 echo "  A list without /index.php also keeps the routes of the application from PHP:"

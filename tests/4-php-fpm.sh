@@ -54,7 +54,7 @@ done
 echo "  2) PHP-FPM starts up (in the same network namespace, as in a Beach pod) ..."
 docker run -d --name "${CP}" --network "container:${CN}" -v "${VOL}:/application" "${PHP_IMAGE}" >/dev/null 2>&1
 for _ in $(seq 1 30); do
-    docker exec "${CN}" bash -c ': </dev/tcp/127.0.0.1/9000' 2>/dev/null && break
+    docker exec "${CP}" bash -c ': </dev/tcp/127.0.0.1/9000' 2>/dev/null && break
     sleep 2
 done
 sleep 2
