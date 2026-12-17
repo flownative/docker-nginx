@@ -350,6 +350,18 @@ EOM
             fi
             info "Nginx: Authenticating at the asset proxy endpoint with an access key"
             assetProxyAccessKeyDirective="proxy_set_header AccessKey \"${BEACH_ASSET_PROXY_ACCESS_KEY}\";"
+
+            # The Bunny Storage API answers every file with application/octet-stream. The content type is
+            # therefore derived from the file name in the resource URL, using the extensions of mime.types.
+            mimeTypesPathAndFilename="${NGINX_CONF_PATH}/mime.types"
+            [ -f "${mimeTypesPathAndFilename}" ] || mimeTypesPathAndFilename="${NGINX_CONF_PATH}/mime.types.template"
+            {
+                echo 'map $uri $beach_asset_proxy_content_type {'
+                echo '    default application/octet-stream;'
+                awk '$1 ~ /\// { gsub(";", ""); extensions = $2; for (i = 3; i <= NF; i++) extensions = extensions "|" $i; printf "    \"~*\\.(%s)$\" %s;\n", extensions, $1 }' "${mimeTypesPathAndFilename}"
+                echo '}'
+            } >"${NGINX_CONF_PATH}/sites-enabled/asset-proxy-content-types.conf"
+            assetProxyAccessKeyDirective="${assetProxyAccessKeyDirective} proxy_hide_header Content-Type; add_header Content-Type \$beach_asset_proxy_content_type;"
         fi
         cat >>"${NGINX_CONF_PATH}/sites-enabled/site.conf" <<-EOM
     # redirect "subdivided" persistent resource requests to remove the subdivision parts

@@ -25,10 +25,13 @@ OUTDIR="${OUTDIR:-./out}"
 #   try_files     -> added: only existing scripts are passed to PHP
 #   deny all      -> added: dot files are denied in static mode as well
 #   .well-known   -> added: exempt from the dot file rule in static mode
+#   proxy_ssl_server_name -> added: the asset proxy sends SNI; the empty
+#                    line is where BEACH_ASSET_PROXY_ACCESS_KEY goes
 DEFAULT_ACCEPTED_DIFF='^< +try_files \$uri -404;$|^> +try_files \$uri =404;$'
 DEFAULT_ACCEPTED_DIFF+='|^> +location ~ \^/_Resources/\.\*\\\.php\$ \{$|^> +return 404;$|^> +\}$'
 DEFAULT_ACCEPTED_DIFF+='|^> +deny all;$'
 DEFAULT_ACCEPTED_DIFF+='|^> +location ~ \^/\\\.well-known/\.\+ \{$|^> +allow all;$'
+DEFAULT_ACCEPTED_DIFF+='|^> +# endpoints like the Bunny Storage API need the host name in the TLS handshake$|^> +proxy_ssl_server_name on;$|^> *$'
 ACCEPTED_DIFF="${ACCEPTED_DIFF-${DEFAULT_ACCEPTED_DIFF}}"
 
 # Matrix entries for variables the reference image does not know yet, as an
@@ -38,7 +41,8 @@ ACCEPTED_DIFF="${ACCEPTED_DIFF-${DEFAULT_ACCEPTED_DIFF}}"
 #   entrypoints      -> NGINX_PHP_ENTRY_POINTS, added in 5.2.0
 #   basicauth-static -> HTTP Basic Auth in static mode, added in 5.2.0
 #   http2            -> NGINX_HTTP2_ENABLE, effect checked by 8-http2.sh
-DEFAULT_NEW_CASES='^entrypoints|^basicauth-static$|^http2(-static)?$'
+#   asset-proxy-access-key -> BEACH_ASSET_PROXY_ACCESS_KEY
+DEFAULT_NEW_CASES='^entrypoints|^basicauth-static$|^http2(-static)?$|^asset-proxy-access-key$'
 NEW_CASES="${NEW_CASES-${DEFAULT_NEW_CASES}}"
 
 # ---------------------------------------------------------------------------
