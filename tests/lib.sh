@@ -27,6 +27,7 @@ cache-resources-valid|BEACH_GOOGLE_CLOUD_STORAGE_TARGET_BUCKET=my-bucket;NGINX_C
 cache-resources-valid-proxy|BEACH_ASSET_PROXY_ENDPOINT=https://assets.example.com/bucket;NGINX_CACHE_RESOURCES_VALID=7d
 asset-proxy|BEACH_ASSET_PROXY_ENDPOINT=https://assets.example.com/bucket;BEACH_PERSISTENT_RESOURCES_BASE_PATH=/assets/
 asset-proxy-resolver|BEACH_ASSET_PROXY_ENDPOINT=https://assets.example.com/bucket;BEACH_PERSISTENT_RESOURCES_BASE_PATH=/assets/;BEACH_ASSET_PROXY_RESOLVER=127.0.0.11
+asset-proxy-access-key|BEACH_ASSET_PROXY_ENDPOINT=https://storage.bunnycdn.com/public-zone;BEACH_ASSET_PROXY_ACCESS_KEY=0a1b2c3d-read-only
 gcs|BEACH_GOOGLE_CLOUD_STORAGE_TARGET_BUCKET=my-bucket
 fallback|BEACH_PERSISTENT_RESOURCES_FALLBACK_BASE_URI=https://old.example.com/
 hsts|NGINX_STRICT_TRANSPORT_SECURITY_ENABLE=true
