@@ -49,6 +49,7 @@ export BEACH_PERSISTENT_RESOURCES_FALLBACK_BASE_URI=${BEACH_PERSISTENT_RESOURCES
 export BEACH_PERSISTENT_RESOURCES_BASE_PATH=${BEACH_PERSISTENT_RESOURCES_BASE_PATH:-/_Resources/Persistent/}
 export BEACH_ASSET_PROXY_ENDPOINT=${BEACH_ASSET_PROXY_ENDPOINT:-}
 export BEACH_ASSET_PROXY_RESOLVER=${BEACH_ASSET_PROXY_RESOLVER:-8.8.8.8}
+export BEACH_ASSET_PROXY_ACCESS_KEY=${BEACH_ASSET_PROXY_ACCESS_KEY:-}
 export BEACH_PHP_FPM_HOST=${BEACH_PHP_FPM_HOST:-127.0.0.1}
 export BEACH_PHP_FPM_PORT=${BEACH_PHP_FPM_PORT:-9000}
 export BEACH_NGINX_MODE=${BEACH_NGINX_MODE:-Flow}
@@ -340,6 +341,16 @@ EOM
     fi
 
     if [ -n "${BEACH_ASSET_PROXY_ENDPOINT}" ]; then
+        assetProxyAccessKeyDirective=""
+        if [ -n "${BEACH_ASSET_PROXY_ACCESS_KEY}" ]; then
+            # The key ends up in the configuration file, where quotes or "$" would break or change the directive
+            if [[ ! "${BEACH_ASSET_PROXY_ACCESS_KEY}" =~ ^[A-Za-z0-9_-]+$ ]]; then
+                error "Nginx: BEACH_ASSET_PROXY_ACCESS_KEY may only contain letters, digits, dashes and underscores"
+                exit 1
+            fi
+            info "Nginx: Authenticating at the asset proxy endpoint with an access key"
+            assetProxyAccessKeyDirective="proxy_set_header AccessKey \"${BEACH_ASSET_PROXY_ACCESS_KEY}\";"
+        fi
         cat >>"${NGINX_CONF_PATH}/sites-enabled/site.conf" <<-EOM
     # redirect "subdivided" persistent resource requests to remove the subdivision parts
     # e.g. _Resources/Persistent/1/2/3/4/123456789… to _Resources/Persistent/123456789…
@@ -350,6 +361,9 @@ EOM
     location ~* "^${BEACH_PERSISTENT_RESOURCES_BASE_PATH}([a-f0-9]{40})/" {
         resolver ${BEACH_ASSET_PROXY_RESOLVER} ipv6=off;
         proxy_set_header Authorization "";
+        ${assetProxyAccessKeyDirective}
+        # endpoints like the Bunny Storage API need the host name in the TLS handshake
+        proxy_ssl_server_name on;
         add_header Via 'Beach Asset Proxy';
         ${addHeaderStrictTransportSecurity}
         proxy_pass ${BEACH_ASSET_PROXY_ENDPOINT}/\$1\$is_args\$args?reqid=\$request_id;
